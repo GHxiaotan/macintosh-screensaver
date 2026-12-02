@@ -1,0 +1,83 @@
+name: Build Macintosh for Windows
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/windows-build.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "src/**"
+      - "shaders/**"
+      - "animation/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-x64:
+    name: Build Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-x64
+
+      - name: Build main application
+        run: cargo build --release --locked --package macintosh_wallpaper --target x86_64-pc-windows-msvc
+
+      - name: Prepare EXE and SCR packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $binary = "target/x86_64-pc-windows-msvc/release/macintosh_wallpaper.exe"
+          if (!(Test-Path $binary)) {
+            throw "Build output not found: $binary"
+          }
+
+          $out = "dist"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item $binary "$out/Macintosh.exe"
+          Copy-Item $binary "$out/Macintosh.scr"
+
+          @"
+          Macintosh Screensaver for Windows x64
+
+          Run:
+            Double-click Macintosh.exe
+
+          Install as a Windows screen saver:
+            1. Copy Macintosh.scr to C:\Windows\System32\
+            2. Open Windows Screen Saver Settings.
+            3. Select Macintosh.
+
+          The EXE and SCR files are the same compiled application; SCR is the
+          Windows screen-saver file extension, as documented by the upstream project.
+          "@ | Set-Content -Encoding UTF8 "$out/README-Windows.txt"
+
+          Compress-Archive -Path "$out/Macintosh.exe", "$out/Macintosh.scr", "$out/README-Windows.txt" -DestinationPath "$out/Macintosh-Windows-x64.zip" -Force
+
+      - name: Upload Windows binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: Macintosh-Windows-x64
+          path: |
+            dist/Macintosh.exe
+            dist/Macintosh.scr
+            dist/Macintosh-Windows-x64.zip
+            dist/README-Windows.txt
+          if-no-files-found: error
+          retention-days: 30
